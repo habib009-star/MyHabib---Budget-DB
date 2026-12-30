@@ -10,6 +10,28 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+      }
+      #offlineGate,
+      #appShell,
+      #mobNav,
+      #modal {
+        display: none !important;
+      }
+      #pdfReport {
+        display: block !important;
+        padding: 16px;
+      }
+      .print-break {
+        break-inside: avoid;
+      }
+    }
+  </style>
 </head>
 <body class="bg-[#0b1318] text-slate-100 min-h-screen pb-24 md:pb-8">
   <!-- Layar Blokir Saat Offline -->
@@ -90,7 +112,10 @@
         <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-semibold">Transaksi Terbaru</h2>
-            <button id="exportCsvBtn" class="text-xs text-teal-400">Export CSV</button>
+            <div class="flex items-center gap-3">
+              <button id="exportCsvBtn" class="text-xs text-teal-400 hover:underline">Export CSV</button>
+              <button id="exportPdfBtn" class="text-xs text-emerald-400 hover:underline">Export PDF</button>
+            </div>
           </div>
           <div id="txList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
         </div>
@@ -102,8 +127,8 @@
       </div>
     </section>
 
-    <!-- Cloud Sync Config (2 Admin) -->
-    <section id="syncSection" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <!-- Cloud Sync Config (Disembunyikan) -->
+    <section id="syncSection" class="hidden bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
       <h2 class="text-sm font-semibold">Koneksi 2 Admin (Google Sheets)</h2>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
         <input id="adminName" placeholder="Nama Admin (misal: Admin 1)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
@@ -124,7 +149,7 @@
   <nav id="mobNav" class="md:hidden fixed bottom-0 inset-x-0 bg-slate-950/95 border-t border-slate-800 px-6 py-2 flex items-center justify-between z-40 pointer-events-none opacity-40">
     <a href="#" class="text-xs text-teal-400 font-semibold">Beranda</a>
     <button id="mobAddBtn" class="w-11 h-11 -mt-6 rounded-full bg-[#14B8A6] text-slate-950 font-bold text-2xl shadow-lg">+</button>
-    <a href="#syncSection" class="text-xs text-slate-400">2 Admin</a>
+    <button id="mobRefreshBtn" type="button" class="text-xs text-slate-400">Refresh</button>
   </nav>
 
   <!-- Modal Transaksi -->
@@ -164,15 +189,18 @@
     </div>
   </div>
 
+  <!-- Container Ringkasan PDF -->
+  <div id="pdfReport" class="hidden text-slate-900 font-sans space-y-5"></div>
+
   <script>
     const CATEGORIES = ['Tagihan', 'Belanja Makan', 'Jajan', 'Transportasi', 'Lain-Lain'];
     const SUB_TAGIHAN = ['Kos', 'Listrik', 'Wifi', 'Air', 'IPL'];
-    const CFG_KEY = 'myhabib_budget_online_cfg_v1';
+    const CFG_KEY = 'myhabib_budget_online_cfg_v2';
     const DEFAULT_CFG = {
       adminName: 'Admin',
       gasUrl: 'https://script.google.com/macros/s/AKfycbx-tPIKYOv6N83d7TH9_diGbIt8omPlyzDJ7sX9Vzl2Ld05yvTxb0_FsbQW8ReWqSmG/exec',
       gasToken: 'Perigigi1',
-      autoSync: false
+      autoSync: true
     };
 
     const now = new Date();
@@ -193,7 +221,8 @@
           ...saved,
           adminName: (saved.adminName || '').trim() || DEFAULT_CFG.adminName,
           gasUrl: (saved.gasUrl || '').trim() || DEFAULT_CFG.gasUrl,
-          gasToken: (saved.gasToken || '').trim() || DEFAULT_CFG.gasToken
+          gasToken: (saved.gasToken || '').trim() || DEFAULT_CFG.gasToken,
+          autoSync: typeof saved.autoSync === 'boolean' ? saved.autoSync : DEFAULT_CFG.autoSync
         };
       } catch {
         return { ...DEFAULT_CFG };
@@ -317,187 +346,4 @@
       const income = txMonth.filter(t => t.kind === 'income').reduce((a, b) => a + Number(b.amount || 0), 0);
       const expense = txMonth.filter(t => t.kind === 'expense').reduce((a, b) => a + Number(b.amount || 0), 0);
       const savingIn = txMonth.filter(t => t.kind === 'saving_in').reduce((a, b) => a + Number(b.amount || 0), 0);
-      const savingOut = txMonth.filter(t => t.kind === 'saving_out').reduce((a, b) => a + Number(b.amount || 0), 0);
-      const savingNet = Math.max(savingIn - savingOut, 0);
-      const balance = income - expense - savingIn + savingOut;
-
-      document.getElementById('limitInput').value = limit || '';
-      const pctLimit = limit > 0 ? Math.min(100, (expense / limit) * 100) : 0;
-      document.getElementById('limitBar').style.width = `${pctLimit}%`;
-      document.getElementById('limitBar').className = `h-full transition-all ${expense > limit && limit > 0 ? 'bg-rose-500' : 'bg-[#14B8A6]'}`;
-      document.getElementById('limitMeta').textContent = `Terpakai ${rupiah(expense)} (${pctLimit.toFixed(1)}%)`;
-
-      document.getElementById('savingTargetInput').value = savingTarget || '';
-      document.getElementById('savingBalance').textContent = rupiah(savingNet);
-      const pctSave = savingTarget > 0 ? Math.min(100, (savingNet / savingTarget) * 100) : 0;
-      document.getElementById('savingMeta').textContent = `${pctSave.toFixed(1)}% dari target`;
-
-      document.getElementById('incomeTotal').textContent = rupiah(income);
-      document.getElementById('balanceTotal').textContent = rupiah(balance);
-      document.getElementById('expenseMeta').textContent = `Pengeluaran: ${rupiah(expense)}`;
-
-      const catTotals = CATEGORIES.map(cat => {
-        const items = txMonth.filter(t => t.kind === 'expense' && t.category === cat);
-        const total = items.reduce((a, b) => a + Number(b.amount || 0), 0);
-        const subMap = {};
-        if (cat === 'Tagihan') {
-          SUB_TAGIHAN.forEach(s => { subMap[s] = 0; });
-          items.forEach(i => { if (i.subTagihan) subMap[i.subTagihan] = (subMap[i.subTagihan] || 0) + Number(i.amount || 0); });
-        }
-        return { cat, total, subMap };
-      });
-
-      document.getElementById('categoryCards').innerHTML = catTotals.map((c, idx) => {
-        const share = expense > 0 ? (c.total / expense) * 100 : 0;
-        const subHtml = c.cat === 'Tagihan'
-          ? `<div class="flex flex-wrap gap-1.5 mt-2">${SUB_TAGIHAN.map(s => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-slate-300">${s}: ${rupiah(c.subMap[s] || 0)}</span>`).join('')}</div>`
-          : '';
-        return `
-          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
-            <div class="flex items-center justify-between text-sm">
-              <span class="font-semibold">${idx + 1}. ${c.cat}</span>
-              <span class="font-bold text-teal-300">${rupiah(c.total)} <span class="text-xs text-slate-400 font-normal">(${share.toFixed(0)}%)</span></span>
-            </div>
-            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-2">
-              <div class="h-full bg-[#14B8A6]" style="width:${Math.min(100, share)}%"></div>
-            </div>
-            ${subHtml}
-          </div>
-        `;
-      }).join('');
-
-      const ctx = document.getElementById('recapChart');
-      if (chart) chart.destroy();
-      chart = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-          labels: CATEGORIES,
-          datasets: [{
-            data: catTotals.map(c => c.total),
-            backgroundColor: ['#14B8A6', '#10B981', '#F59E0B', '#F43F5E', '#64748B'],
-            borderWidth: 0
-          }]
-        },
-        options: { plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12 } } } }
-      });
-
-      document.getElementById('txList').innerHTML = txMonth.slice().reverse().map(t => {
-        const sub = t.subTagihan ? ` • ${t.subTagihan}` : '';
-        const sign = t.kind === 'income' || t.kind === 'saving_out' ? '+' : '-';
-        return `
-          <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2 text-xs">
-            <div>
-              <p class="font-medium">${t.category}${sub}</p>
-              <p class="text-slate-400">${t.date}${t.note ? ` — ${t.note}` : ''}</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="font-semibold ${sign === '+' ? 'text-emerald-400' : 'text-rose-400'}">${sign}${rupiah(t.amount)}</span>
-              <button onclick="deleteTx('${t.id}')" class="text-slate-500 hover:text-rose-400">✕</button>
-            </div>
-          </div>
-        `;
-      }).join('') || '<p class="text-xs text-slate-500">Belum ada transaksi di bulan ini.</p>';
-    }
-
-    window.deleteTx = async (id) => {
-      if (!isOnlineReady) return;
-      const next = { ...state, transactions: (state.transactions || []).filter(t => t.id !== id) };
-      await commitCloudState(next);
-    };
-
-    const modal = document.getElementById('modal');
-    const openModal = () => {
-      if (!isOnlineReady) return;
-      document.getElementById('fDate').value = `${monthInput.value || defaultMonth}-01`;
-      modal.classList.remove('hidden'); modal.classList.add('flex');
-    };
-    const closeModal = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
-
-    document.getElementById('openAddBtn').onclick = openModal;
-    document.getElementById('mobAddBtn').onclick = openModal;
-    document.getElementById('closeModalBtn').onclick = closeModal;
-
-    document.getElementById('saveTxBtn').onclick = async () => {
-      if (!isOnlineReady) return;
-      const amount = Number(document.getElementById('fAmount').value || 0);
-      if (amount <= 0) return;
-      const next = {
-        ...state,
-        transactions: [
-          ...(state.transactions || []),
-          {
-            id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-            kind: document.getElementById('fKind').value,
-            date: document.getElementById('fDate').value || `${defaultMonth}-01`,
-            category: document.getElementById('fCategory').value,
-            subTagihan: document.getElementById('fSubTagihan').value,
-            note: document.getElementById('fNote').value.trim(),
-            amount
-          }
-        ]
-      };
-      document.getElementById('fAmount').value = '';
-      document.getElementById('fNote').value = '';
-      closeModal();
-      await commitCloudState(next);
-    };
-
-    document.getElementById('saveLimitBtn').onclick = async () => {
-      if (!isOnlineReady) return;
-      const m = monthInput.value || defaultMonth;
-      const next = { ...state, limits: { ...(state.limits || {}), [m]: Number(document.getElementById('limitInput').value || 0) } };
-      await commitCloudState(next);
-    };
-
-    document.getElementById('saveSavingTargetBtn').onclick = async () => {
-      if (!isOnlineReady) return;
-      const m = monthInput.value || defaultMonth;
-      const next = { ...state, savingTargets: { ...(state.savingTargets || {}), [m]: Number(document.getElementById('savingTargetInput').value || 0) } };
-      await commitCloudState(next);
-    };
-
-    document.getElementById('exportCsvBtn').onclick = () => {
-      if (!isOnlineReady) return;
-      const m = monthInput.value || defaultMonth;
-      const rows = (state.transactions || []).filter(t => (t.date || '').startsWith(m));
-      const csv = ['tanggal,jenis,kategori,sub_tagihan,catatan,nominal']
-        .concat(rows.map(r => [r.date, r.kind, r.category, r.subTagihan || '', `"${(r.note || '').replace(/"/g, '""')}"`, r.amount].join(',')))
-        .join('\n');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-      a.download = `myhabib-budget-${m}.csv`;
-      a.click();
-    };
-
-    // Config init
-    const cfgInit = loadCfg();
-    document.getElementById('adminName').value = cfgInit.adminName || '';
-    document.getElementById('gasUrl').value = cfgInit.gasUrl || '';
-    document.getElementById('gasToken').value = cfgInit.gasToken || '';
-    document.getElementById('autoSyncCheck').checked = Boolean(cfgInit.autoSync);
-
-    document.getElementById('saveSyncBtn').onclick = async () => {
-      const cfg = {
-        adminName: document.getElementById('adminName').value.trim() || 'Admin',
-        gasUrl: document.getElementById('gasUrl').value.trim(),
-        gasToken: document.getElementById('gasToken').value.trim(),
-        autoSync: document.getElementById('autoSyncCheck').checked
-      };
-      localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
-      await fetchCloudState();
-    };
-
-    document.getElementById('refreshBtn').onclick = fetchCloudState;
-    document.getElementById('retryOnlineBtn').onclick = fetchCloudState;
-    monthInput.onchange = render;
-
-    window.addEventListener('offline', () => setOnlineGate(false, 'Koneksi internet terputus. Aplikasi tidak merespon.'));
-    window.addEventListener('online', () => { fetchCloudState(); });
-
-    fetchCloudState();
-    setInterval(() => {
-      if (loadCfg().autoSync && navigator.onLine) fetchCloudState();
-    }, 15000);
-  </script>
-</body>
-</html>
+      const savingOut = txMonth.filter(t => t.
