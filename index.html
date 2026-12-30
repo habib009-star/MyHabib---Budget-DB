@@ -195,10 +195,10 @@
   <script>
     const CATEGORIES = ['Tagihan', 'Belanja Makan', 'Jajan', 'Transportasi', 'Lain-Lain'];
     const SUB_TAGIHAN = ['Kos', 'Listrik', 'Wifi', 'Air', 'IPL'];
-    const CFG_KEY = 'myhabib_budget_online_cfg_v2';
+    const CFG_KEY = 'myhabib_budget_online_cfg_v3';
     const DEFAULT_CFG = {
       adminName: 'Admin',
-      gasUrl: 'https://script.google.com/macros/s/AKfycbx-tPIKYOv6N83d7TH9_diGbIt8omPlyzDJ7sX9Vzl2Ld05yvTxb0_FsbQW8ReWqSmG/exec',
+      gasUrl: 'https://script.google.com/macros/s/AKfycbya-NlJ1RhPF4n7H1ofh1fJH49WJLxjrzaYHJrDE6ew-lOJo3kX-voimLUtp-TGdCFq/exec',
       gasToken: 'Perigigi1',
       autoSync: true
     };
@@ -282,8 +282,8 @@
         document.getElementById('syncBadge').textContent = `Online • Sinkron (${state.updatedBy})`;
         render();
         return true;
-      } catch {
-        setOnlineGate(false, 'Gagal terhubung ke server Cloud. Aplikasi tidak merespon.');
+      } catch (err) {
+        setOnlineGate(false, `Gagal terhubung ke server Cloud (${err?.name || 'Error'}). Cek deployment /exec atau cache.`);
         return false;
       }
     }
@@ -346,4 +346,309 @@
       const income = txMonth.filter(t => t.kind === 'income').reduce((a, b) => a + Number(b.amount || 0), 0);
       const expense = txMonth.filter(t => t.kind === 'expense').reduce((a, b) => a + Number(b.amount || 0), 0);
       const savingIn = txMonth.filter(t => t.kind === 'saving_in').reduce((a, b) => a + Number(b.amount || 0), 0);
-      const savingOut = txMonth.filter(t => t.
+      const savingOut = txMonth.filter(t => t.kind === 'saving_out').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const savingNet = Math.max(savingIn - savingOut, 0);
+      const balance = income - expense - savingIn + savingOut;
+
+      document.getElementById('limitInput').value = limit || '';
+      const pctLimit = limit > 0 ? Math.min(100, (expense / limit) * 100) : 0;
+      document.getElementById('limitBar').style.width = `${pctLimit}%`;
+      document.getElementById('limitBar').className = `h-full transition-all ${expense > limit && limit > 0 ? 'bg-rose-500' : 'bg-[#14B8A6]'}`;
+      document.getElementById('limitMeta').textContent = `Terpakai ${rupiah(expense)} (${pctLimit.toFixed(1)}%)`;
+
+      document.getElementById('savingTargetInput').value = savingTarget || '';
+      document.getElementById('savingBalance').textContent = rupiah(savingNet);
+      const pctSave = savingTarget > 0 ? Math.min(100, (savingNet / savingTarget) * 100) : 0;
+      document.getElementById('savingMeta').textContent = `${pctSave.toFixed(1)}% dari target`;
+
+      document.getElementById('incomeTotal').textContent = rupiah(income);
+      document.getElementById('balanceTotal').textContent = rupiah(balance);
+      document.getElementById('expenseMeta').textContent = `Pengeluaran: ${rupiah(expense)}`;
+
+      const catTotals = CATEGORIES.map(cat => {
+        const items = txMonth.filter(t => t.kind === 'expense' && t.category === cat);
+        const total = items.reduce((a, b) => a + Number(b.amount || 0), 0);
+        const subMap = {};
+        if (cat === 'Tagihan') {
+          SUB_TAGIHAN.forEach(s => { subMap[s] = 0; });
+          items.forEach(i => { if (i.subTagihan) subMap[i.subTagihan] = (subMap[i.subTagihan] || 0) + Number(i.amount || 0); });
+        }
+        return { cat, total, subMap };
+      });
+
+      document.getElementById('categoryCards').innerHTML = catTotals.map((c, idx) => {
+        const share = expense > 0 ? (c.total / expense) * 100 : 0;
+        const subHtml = c.cat === 'Tagihan'
+          ? `<div class="flex flex-wrap gap-1.5 mt-2">${SUB_TAGIHAN.map(s => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-slate-300">${s}: ${rupiah(c.subMap[s] || 0)}</span>`).join('')}</div>`
+          : '';
+        return `
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+            <div class="flex items-center justify-between text-sm">
+              <span class="font-semibold">${idx + 1}. ${c.cat}</span>
+              <span class="font-bold text-teal-300">${rupiah(c.total)} <span class="text-xs text-slate-400 font-normal">(${share.toFixed(0)}%)</span></span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-2">
+              <div class="h-full bg-[#14B8A6]" style="width:${Math.min(100, share)}%"></div>
+            </div>
+            ${subHtml}
+          </div>
+        `;
+      }).join('');
+
+      const ctx = document.getElementById('recapChart');
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: CATEGORIES,
+          datasets: [{
+            data: catTotals.map(c => c.total),
+            backgroundColor: ['#14B8A6', '#10B981', '#F59E0B', '#F43F5E', '#64748B'],
+            borderWidth: 0
+          }]
+        },
+        options: { plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12 } } } }
+      });
+
+      document.getElementById('txList').innerHTML = txMonth.slice().reverse().map(t => {
+        const sub = t.subTagihan ? ` • ${t.subTagihan}` : '';
+        const sign = t.kind === 'income' || t.kind === 'saving_out' ? '+' : '-';
+        return `
+          <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2 text-xs">
+            <div>
+              <p class="font-medium">${t.category}${sub}</p>
+              <p class="text-slate-400">${t.date}${t.note ? ` — ${t.note}` : ''}</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="font-semibold ${sign === '+' ? 'text-emerald-400' : 'text-rose-400'}">${sign}${rupiah(t.amount)}</span>
+              <button onclick="deleteTx('${t.id}')" class="text-slate-500 hover:text-rose-400">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-500">Belum ada transaksi di bulan ini.</p>';
+    }
+
+    window.deleteTx = async (id) => {
+      if (!isOnlineReady) return;
+      const next = { ...state, transactions: (state.transactions || []).filter(t => t.id !== id) };
+      await commitCloudState(next);
+    };
+
+    const modal = document.getElementById('modal');
+    const openModal = () => {
+      if (!isOnlineReady) return;
+      document.getElementById('fDate').value = `${monthInput.value || defaultMonth}-01`;
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+    };
+    const closeModal = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+
+    document.getElementById('openAddBtn').onclick = openModal;
+    document.getElementById('mobAddBtn').onclick = openModal;
+    document.getElementById('closeModalBtn').onclick = closeModal;
+
+    document.getElementById('saveTxBtn').onclick = async () => {
+      if (!isOnlineReady) return;
+      const amount = Number(document.getElementById('fAmount').value || 0);
+      if (amount <= 0) return;
+      const next = {
+        ...state,
+        transactions: [
+          ...(state.transactions || []),
+          {
+            id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+            kind: document.getElementById('fKind').value,
+            date: document.getElementById('fDate').value || `${defaultMonth}-01`,
+            category: document.getElementById('fCategory').value,
+            subTagihan: document.getElementById('fSubTagihan').value,
+            note: document.getElementById('fNote').value.trim(),
+            amount
+          }
+        ]
+      };
+      document.getElementById('fAmount').value = '';
+      document.getElementById('fNote').value = '';
+      closeModal();
+      await commitCloudState(next);
+    };
+
+    document.getElementById('saveLimitBtn').onclick = async () => {
+      if (!isOnlineReady) return;
+      const m = monthInput.value || defaultMonth;
+      const next = { ...state, limits: { ...(state.limits || {}), [m]: Number(document.getElementById('limitInput').value || 0) } };
+      await commitCloudState(next);
+    };
+
+    document.getElementById('saveSavingTargetBtn').onclick = async () => {
+      if (!isOnlineReady) return;
+      const m = monthInput.value || defaultMonth;
+      const next = { ...state, savingTargets: { ...(state.savingTargets || {}), [m]: Number(document.getElementById('savingTargetInput').value || 0) } };
+      await commitCloudState(next);
+    };
+
+    document.getElementById('exportCsvBtn').onclick = () => {
+      if (!isOnlineReady) return;
+      const m = monthInput.value || defaultMonth;
+      const rows = (state.transactions || []).filter(t => (t.date || '').startsWith(m));
+      const csv = ['tanggal,jenis,kategori,sub_tagihan,catatan,nominal']
+        .concat(rows.map(r => [r.date, r.kind, r.category, r.subTagihan || '', `"${(r.note || '').replace(/"/g, '""')}"`, r.amount].join(',')))
+        .join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `myhabib-budget-${m}.csv`;
+      a.click();
+    };
+
+    document.getElementById('exportPdfBtn').onclick = () => {
+      if (!isOnlineReady) return;
+
+      const m = monthInput.value || defaultMonth;
+      const txMonth = (state.transactions || []).filter(t => (t.date || '').startsWith(m));
+      const limit = Number(state.limits?.[m] || 0);
+      const savingTarget = Number(state.savingTargets?.[m] || 0);
+
+      const income = txMonth.filter(t => t.kind === 'income').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const expense = txMonth.filter(t => t.kind === 'expense').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const savingIn = txMonth.filter(t => t.kind === 'saving_in').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const savingOut = txMonth.filter(t => t.kind === 'saving_out').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const savingNet = Math.max(savingIn - savingOut, 0);
+      const balance = income - expense - savingIn + savingOut;
+
+      const chartImg = chart ? chart.toBase64Image('image/png', 1) : '';
+
+      const catRows = CATEGORIES.map((cat, idx) => {
+        const total = txMonth
+          .filter(t => t.kind === 'expense' && t.category === cat)
+          .reduce((a, b) => a + Number(b.amount || 0), 0);
+        const pct = expense > 0 ? ((total / expense) * 100).toFixed(1) : '0.0';
+        return `
+          <tr>
+            <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">${idx + 1}. ${cat}</td>
+            <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${rupiah(total)}</td>
+            <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${pct}%</td>
+          </tr>
+        `;
+      }).join('');
+
+      const txRows = txMonth.slice().reverse().map(t => {
+        const sub = t.subTagihan ? ` (${t.subTagihan})` : '';
+        const sign = t.kind === 'income' || t.kind === 'saving_out' ? '+' : '-';
+        return `
+          <tr>
+            <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;">${t.date || '-'}</td>
+            <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;">${t.category || '-'}${sub}</td>
+            <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;">${t.note || '-'}</td>
+            <td style="padding:5px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${sign}${rupiah(t.amount)}</td>
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="4" style="padding:8px;color:#64748b;">Tidak ada transaksi pada bulan ini.</td></tr>`;
+
+      const reportEl = document.getElementById('pdfReport');
+      reportEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f766e;padding-bottom:10px;">
+          <div>
+            <h1 style="font-size:20px;font-weight:700;margin:0;">Laporan Bulanan MyHabib Budget</h1>
+            <p style="font-size:12px;color:#475569;margin:4px 0 0;">Periode: ${m} • Sinkronisasi terakhir: ${state.updatedBy || 'Cloud'}</p>
+          </div>
+          <div style="font-size:11px;color:#64748b;">Dicetak: ${new Date().toLocaleDateString('id-ID')}</div>
+        </div>
+
+        <div class="print-break" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px;">
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;">
+            <div style="font-size:11px;color:#64748b;">Batas Anggaran</div>
+            <div style="font-size:14px;font-weight:700;margin-top:4px;">${rupiah(limit)}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;">
+            <div style="font-size:11px;color:#64748b;">Pemasukan</div>
+            <div style="font-size:14px;font-weight:700;color:#047857;margin-top:4px;">${rupiah(income)}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;">
+            <div style="font-size:11px;color:#64748b;">Pengeluaran</div>
+            <div style="font-size:14px;font-weight:700;color:#be123c;margin-top:4px;">${rupiah(expense)}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;">
+            <div style="font-size:11px;color:#64748b;">Sisa Saldo / Tabungan</div>
+            <div style="font-size:14px;font-weight:700;margin-top:4px;">${rupiah(balance)}</div>
+            <div style="font-size:10px;color:#475569;margin-top:2px;">Tabungan: ${rupiah(savingNet)} (Target: ${rupiah(savingTarget)})</div>
+          </div>
+        </div>
+
+        <div class="print-break" style="display:grid;grid-template-columns:1fr 1.2fr;gap:16px;align-items:center;margin-top:16px;">
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;text-align:center;">
+            <div style="font-size:12px;font-weight:600;margin-bottom:8px;">Grafik Rekapitulasi Pengeluaran</div>
+            ${chartImg ? `<img src="${chartImg}" alt="Grafik Pengeluaran" style="max-width:260px;width:100%;margin:0 auto;" />` : '<p style="font-size:12px;color:#64748b;">Grafik tidak tersedia</p>'}
+          </div>
+          <div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Ringkasan per Kategori</div>
+            <table style="width:100%;border-collapse:collapse;font-size:12px;">
+              <thead>
+                <tr style="background:#f1f5f9;">
+                  <th style="padding:6px 8px;text-align:left;">Kategori</th>
+                  <th style="padding:6px 8px;text-align:right;">Total</th>
+                  <th style="padding:6px 8px;text-align:right;">Porsi</th>
+                </tr>
+              </thead>
+              <tbody>${catRows}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top:18px;">
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Rincian Transaksi (${m})</div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr style="background:#f1f5f9;">
+                <th style="padding:6px 8px;text-align:left;">Tanggal</th>
+                <th style="padding:6px 8px;text-align:left;">Kategori</th>
+                <th style="padding:6px 8px;text-align:left;">Catatan</th>
+                <th style="padding:6px 8px;text-align:right;">Nominal</th>
+              </tr>
+            </thead>
+            <tbody>${txRows}</tbody>
+          </table>
+        </div>
+      `;
+
+      window.print();
+    };
+
+    // Config init (aman jika section disembunyikan)
+    const adminEl = document.getElementById('adminName');
+    const gasUrlEl = document.getElementById('gasUrl');
+    const gasTokenEl = document.getElementById('gasToken');
+    const autoSyncEl = document.getElementById('autoSyncCheck');
+    const saveSyncBtn = document.getElementById('saveSyncBtn');
+
+    const cfgInit = loadCfg();
+    if (adminEl) adminEl.value = cfgInit.adminName || '';
+    if (gasUrlEl) gasUrlEl.value = cfgInit.gasUrl || '';
+    if (gasTokenEl) gasTokenEl.value = cfgInit.gasToken || '';
+    if (autoSyncEl) autoSyncEl.checked = Boolean(cfgInit.autoSync);
+
+    if (saveSyncBtn) {
+      saveSyncBtn.onclick = async () => {
+        const cfg = {
+          adminName: (adminEl?.value || '').trim() || 'Admin',
+          gasUrl: (gasUrlEl?.value || '').trim(),
+          gasToken: (gasTokenEl?.value || '').trim(),
+          autoSync: Boolean(autoSyncEl?.checked)
+        };
+        localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+        await fetchCloudState();
+      };
+    }
+
+    document.getElementById('refreshBtn').onclick = fetchCloudState;
+    document.getElementById('mobRefreshBtn').onclick = fetchCloudState;
+    document.getElementById('retryOnlineBtn').onclick = fetchCloudState;
+    monthInput.onchange = render;
+
+    window.addEventListener('offline', () => setOnlineGate(false, 'Koneksi internet terputus. Aplikasi tidak merespon.'));
+    window.addEventListener('online', () => { fetchCloudState(); });
+
+    fetchCloudState();
+    setInterval(() => {
+      if (loadCfg().autoSync && navigator.onLine) fetchCloudState();
+    }, 15000);
+  </script>
+</body>
+</html>
