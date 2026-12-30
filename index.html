@@ -6,8 +6,8 @@
   <title>MyHabib Budget (Online Only)</title>
   <meta name="theme-color" content="#14B8A6" />
   <link rel="manifest" href="manifest.json" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-<link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -168,6 +168,12 @@
     const CATEGORIES = ['Tagihan', 'Belanja Makan', 'Jajan', 'Transportasi', 'Lain-Lain'];
     const SUB_TAGIHAN = ['Kos', 'Listrik', 'Wifi', 'Air', 'IPL'];
     const CFG_KEY = 'myhabib_budget_online_cfg_v1';
+    const DEFAULT_CFG = {
+      adminName: 'Admin',
+      gasUrl: 'https://script.google.com/macros/s/AKfycbx-tPIKYOv6N83d7TH9_diGbIt8omPlyzDJ7sX9Vzl2Ld05yvTxb0_FsbQW8ReWqSmG/exec',
+      gasToken: 'Perigigi1',
+      autoSync: false
+    };
 
     const now = new Date();
     const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -179,7 +185,20 @@
     let chart = null;
 
     const rupiah = (n) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(n || 0));
-    const loadCfg = () => { try { return JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); } catch { return {}; } };
+    const loadCfg = () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+        return {
+          ...DEFAULT_CFG,
+          ...saved,
+          adminName: (saved.adminName || '').trim() || DEFAULT_CFG.adminName,
+          gasUrl: (saved.gasUrl || '').trim() || DEFAULT_CFG.gasUrl,
+          gasToken: (saved.gasToken || '').trim() || DEFAULT_CFG.gasToken
+        };
+      } catch {
+        return { ...DEFAULT_CFG };
+      }
+    };
 
     function setOnlineGate(online, reason = '') {
       isOnlineReady = online;
