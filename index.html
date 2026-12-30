@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MyHabib Budget (Online Only)</title>
   <meta name="theme-color" content="#14B8A6" />
+  <link rel="manifest" href="manifest.json" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -27,7 +30,7 @@
     <!-- Header -->
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-teal-500 text-slate-950 font-extrabold flex items-center justify-center">MH</div>
+        <img src="icon-192.png" alt="MyHabib Budget" class="w-10 h-10 rounded-xl object-cover" />
         <div>
           <h1 class="text-lg font-bold leading-tight">MyHabib Budget</h1>
           <p id="syncBadge" class="text-xs text-teal-300">Mode Full Online • Menunggu koneksi</p>
